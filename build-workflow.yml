@@ -1,0 +1,50 @@
+name: Build Daymark
+on: [push, workflow_dispatch]
+
+jobs:
+  build:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Find project
+        run: |
+          PROJ=$(find . -name Daymark.xcodeproj -not -path '*/build/*' | head -1)
+          if [ -z "$PROJ" ]; then echo "Daymark.xcodeproj not found. Files in repo:"; find . -not -path './.git/*' | head -50; exit 1; fi
+          echo "PROJECT_DIR=$(dirname "$PROJ")" >> "$GITHUB_ENV"
+
+      - name: Build unsigned IPA
+        working-directory: ${{ env.PROJECT_DIR }}
+        run: |
+          xcodebuild -project Daymark.xcodeproj -target Daymark -configuration Release \
+            -sdk iphoneos SYMROOT="$PWD/build" CODE_SIGNING_ALLOWED=NO build
+          mkdir Payload
+          cp -R build/Release-iphoneos/Daymark.app Payload/
+          zip -qry Daymark-unsigned.ipa Payload
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Daymark-unsigned-ipa
+          path: ${{ env.PROJECT_DIR }}/Daymark-unsigned.ipa
+
+      - name: Launch in an iPhone simulator
+        continue-on-error: true
+        working-directory: ${{ env.PROJECT_DIR }}
+        run: |
+          xcodebuild -project Daymark.xcodeproj -target Daymark -configuration Debug \
+            -sdk iphonesimulator SYMROOT="$PWD/build" CODE_SIGNING_ALLOWED=NO build
+          UDID=$(xcrun simctl list devices available | grep -m1 'iPhone' | grep -oE '[0-9A-F-]{36}')
+          xcrun simctl boot "$UDID"
+          xcrun simctl bootstatus "$UDID"
+          xcrun simctl install "$UDID" build/Debug-iphonesimulator/Daymark.app
+          xcrun simctl privacy "$UDID" grant calendar com.example.daymark
+          xcrun simctl launch "$UDID" com.example.daymark
+          sleep 15
+          xcrun simctl io "$UDID" screenshot simulator.png
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: simulator-screenshot
+          path: ${{ env.PROJECT_DIR }}/simulator.png
+          if-no-files-found: ignore
