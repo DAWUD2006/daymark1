@@ -32,8 +32,9 @@ struct RootView: View {
                     ContentUnavailableView {
                         Label("Calendar access is off", systemImage: "calendar.badge.exclamationmark")
                     } description: {
-                        Text("Allow full access in Settings to see and edit your events.")
+                        Text(store.errorMessage ?? "Allow full access in Settings to see and edit your events.")
                     } actions: {
+                        Button("Try again") { Task { await store.requestAccess() } }
                         Button("Open Settings") {
                             if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
                         }
